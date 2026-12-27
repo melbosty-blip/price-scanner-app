@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="تطبيق موبايل لتسجيل المنتجات بالاسم والوحدة (قطعة / طقم) والكمية وسعر الشراء والبيع مع مسح الباركود وقراءة السعر بالكاميرا." />
+  <meta name="theme-color" content="#0d7a5f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="أسعاري" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>سجل المنتجات والأسعار</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" stroke-linecap="round"/>
+            <path d="M7 8v8M10 8v8M13 8v8M17 8v8" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>سجل المنتجات والأسعار</h1>
+          <p>قطعة / طقم • باركود وقراءة سعر</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btnInstallApp" type="button" class="icon-pill-btn hidden" title="تثبيت التطبيق على الموبايل">
+          <span>تثبيت</span>
+        </button>
+        <button id="btnToggleTheme" type="button" class="icon-pill-btn icon-only" title="تغيير المظهر" aria-label="تغيير المظهر">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="btnDataMenu" type="button" class="icon-pill-btn" title="تصدير واستيراد البيانات">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>البيانات</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- View 1: Products List -->
+      <section id="view-list" class="panel-enter">
+        <div class="stats-grid" style="margin-bottom: 12px;">
+          <div class="stat-card">
+            <div class="stat-label">الأصناف</div>
+            <div id="statCount" class="stat-value tabular-nums">0</div>
+            <div id="statQty" class="stat-sub tabular-nums">0 وحدة</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">إجمالي الشراء</div>
+            <div id="statBuyTotal" class="stat-value tabular-nums">0</div>
+            <div class="stat-sub">ج.م</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">إجمالي البيع</div>
+            <div id="statSellTotal" class="stat-value accent tabular-nums">0</div>
+            <div id="statProfitTotal" class="stat-sub tabular-nums">ربح 0</div>
+          </div>
+        </div>
+
+        <div class="search-wrap" style="margin-bottom: 10px;">
+          <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3" stroke-linecap="round"/>
+          </svg>
+          <input id="searchInput" class="search-input" type="search" placeholder="ابحث باسم المنتج أو الباركود..." />
+          <button id="btnQuickScanSearch" type="button" class="search-scan-btn" title="مسح باركود للبحث" aria-label="مسح باركود">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" stroke-linecap="round"/>
+              <path d="M7 12h10" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="filter-strip" style="margin-bottom: 12px;">
+          <button type="button" data-filter="all" class="filter-chip active">الكل</button>
+          <button type="button" data-filter="piece" class="filter-chip">قطعة</button>
+          <button type="button" data-filter="set" class="filter-chip">طقم</button>
+          <button type="button" data-filter="low" class="filter-chip">نواقص (≤3)</button>
+        </div>
+
+        <div id="productList" class="product-list"></div>
+
+        <div id="emptyState" class="empty-state hidden">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color: var(--text-muted);">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/>
+          </svg>
+          <strong>لا توجد منتجات مطابقة</strong>
+          <p>أضف أول منتج أو امسح الباركود بالكاميرا للبدء.</p>
+          <button id="btnEmptyAdd" type="button" class="btn btn-primary">+ إضافة منتج جديد</button>
+        </div>
+      </section>
+
+      <!-- View 2: Barcode Scanner -->
+      <section id="view-scan" class="hidden panel-enter" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>مسح الباركود بالكاميرا</h2>
+              <p id="barcodeHint">يدعم EAN-13 وEAN-8 وCode-128 وQR تلقائيًا</p>
+            </div>
+            <button id="btnCloseScanToForm" type="button" class="link-btn hidden">رجوع للنموذج</button>
+          </div>
+
+          <div class="camera-stage">
+            <video id="barcodeVideo" class="hidden" playsinline muted></video>
+            <div id="html5QrContainer" class="hidden" style="width:100%;height:100%;"></div>
+            <div id="barcodePlaceholder" class="camera-placeholder">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" stroke-linecap="round"/>
+                <path d="M6 8v8M9 8v8M12 8v8M15 8v8M18 8v8" stroke-linecap="round"/>
+              </svg>
+              <span>اضغط "تشغيل الكاميرا" لمسح الباركود، أو اختر صورة من الموبايل</span>
+            </div>
+            <div id="barcodeReticle" class="reticle-wrap hidden">
+              <div class="barcode-box">
+                <div class="scan-laser"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="input-row">
+              <button id="btnToggleBarcodeCam" type="button" class="btn btn-primary" style="flex:1;">
+                <span id="barcodeCamBtnText">تشغيل الكاميرا</span>
+              </button>
+              <label class="btn btn-secondary" style="cursor:pointer;">
+                <span>صورة</span>
+                <input id="barcodeImageInput" type="file" accept="image/*" capture="environment" class="hidden" />
+              </label>
+            </div>
+
+            <form id="manualBarcodeForm" class="input-row">
+              <input id="manualBarcodeInput" class="input tabular-nums" type="text" inputmode="numeric" placeholder="أو اكتب رقم الباركود يدويًا..." />
+              <button type="submit" class="btn btn-secondary">بحث</button>
+            </form>
+          </div>
+        </div>
+
+        <div id="barcodeResult" class="hidden"></div>
+      </section>
+
+      <!-- View 3: Add / Edit Form -->
+      <section id="view-form" class="hidden panel-enter">
+        <form id="productForm" class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="formTitle">إضافة منتج جديد</h2>
+              <p>اسم المنتج • الوحدة • الكمية • الشراء والبيع</p>
+            </div>
+            <button id="btnCancelForm" type="button" class="link-btn" style="color:var(--text-muted);">إلغاء</button>
+          </div>
+
+          <div class="card-body">
+            <input id="editProductId" type="hidden" />
+
+            <div class="field">
+              <label for="fBarcode">الباركود (اختياري)</label>
+              <div class="input-row">
+                <input id="fBarcode" class="input tabular-nums" type="text" inputmode="numeric" placeholder="امسح الباركود أو اكتبه" />
+                <button id="btnFormScanBarcode" type="button" class="btn btn-primary">مسح بالكاميرا</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="fName">اسم المنتج <span class="req">*</span></label>
+              <input id="fName" class="input" type="text" required placeholder="مثال: طقم مفكات 6 قطع" />
+            </div>
+
+            <div class="two-col">
+              <div class="field">
+                <span class="field-label">الوحدة <span class="req">*</span></span>
+                <div class="segmented" role="group" aria-label="اختر الوحدة">
+                  <button id="unitBtnPiece" type="button" class="seg-btn active" data-unit="piece">قطعة</button>
+                  <button id="unitBtnSet" type="button" class="seg-btn" data-unit="set">طقم</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="fQty">الكمية <span class="req">*</span></label>
+                <div class="form-stepper">
+                  <button id="btnQtyDec" type="button" aria-label="تقليل الكمية">−</button>
+                  <input id="fQty" type="number" min="0" step="1" required value="1" class="tabular-nums" />
+                  <button id="btnQtyInc" type="button" aria-label="زيادة الكمية">+</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="two-col stack-xs">
+              <div class="field">
+                <label for="fBuyPrice">سعر الشراء (ج.م) <span class="req">*</span></label>
+                <div class="input-row">
+                  <input id="fBuyPrice" class="input input-bold tabular-nums" type="number" min="0" step="0.01" required placeholder="0.00" />
+                  <button type="button" class="btn btn-secondary ocr-trigger-btn" data-ocr-target="buy" title="قراءة سعر الشراء بالكاميرا">اقرأ</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="fSellPrice">سعر البيع (ج.م) <span class="req">*</span></label>
+                <div class="input-row">
+                  <input id="fSellPrice" class="input input-bold tabular-nums" type="number" min="0" step="0.01" required placeholder="0.00" />
+                  <button type="button" class="btn btn-secondary ocr-trigger-btn" data-ocr-target="sell" title="قراءة سعر البيع بالكاميرا">اقرأ</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="margin-box">
+              <div>
+                <div class="metric-label">ربح الوحدة</div>
+                <div id="mUnitProfit" class="margin-val tabular-nums">0 ج.م</div>
+              </div>
+              <div>
+                <div class="metric-label">نسبة الربح</div>
+                <div id="mUnitPct" class="margin-val tabular-nums">0%</div>
+              </div>
+              <div>
+                <div class="metric-label">إجمالي الربح</div>
+                <div id="mTotalProfit" class="margin-val tabular-nums">0 ج.م</div>
+              </div>
+            </div>
+
+            <button id="btnSaveProduct" type="submit" class="btn btn-primary btn-full">حفظ المنتج</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- View 4: Price OCR Reader -->
+      <section id="view-ocr" class="hidden panel-enter">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>قراءة السعر بالكاميرا (OCR)</h2>
+              <p>ضع رقم السعر داخل المستطيل الأصفر ثم اضغط "التقاط وقراءة"</p>
+            </div>
+            <button id="btnCloseOcrBack" type="button" class="link-btn">رجوع</button>
+          </div>
+
+          <div class="card-body">
+            <div class="input-row" style="align-items:center;">
+              <span style="font-size:12.5px;color:var(--text-muted);font-weight:700;">تطبيق على:</span>
+              <button type="button" data-ocr-mode="buy" class="btn btn-secondary ocr-mode-btn" style="flex:1;height:36px;">سعر الشراء</button>
+              <button type="button" data-ocr-mode="sell" class="btn btn-primary ocr-mode-btn" style="flex:1;height:36px;">سعر البيع</button>
+            </div>
+
+            <div class="camera-stage ocr-aspect">
+              <video id="ocrVideo" class="hidden" playsinline muted></video>
+              <canvas id="ocrPreviewCanvas" class="hidden"></canvas>
+              <div id="ocrPlaceholder" class="camera-placeholder">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3" stroke-linecap="round"/>
+                  <path d="M8 12h8M12 8v8" stroke-linecap="round"/>
+                </svg>
+                <span>شغّل الكاميرا أو صوّر تيكت السعر للقراءة التلقائية</span>
+              </div>
+              <div id="ocrFocusBox" class="reticle-wrap hidden">
+                <div class="ocr-box">
+                  <span>ضع رقم السعر هنا</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="input-row">
+              <button id="btnToggleOcrCam" type="button" class="btn btn-primary" style="flex:1;">
+                <span id="ocrCamBtnText">تشغيل الكاميرا</span>
+              </button>
+              <button id="btnCaptureOcr" type="button" class="btn btn-secondary" disabled>التقاط وقراءة</button>
+              <label class="btn btn-secondary" style="cursor:pointer;">
+                <span>صورة</span>
+                <input id="ocrImageInput" type="file" accept="image/*" capture="environment" class="hidden" />
+              </label>
+            </div>
+
+            <div id="ocrStatusBox" class="status-box">
+              جاهز لقراءة أرقام الأسعار المطبوعة (مثل 145.50 أو 1,250). يتطلب الإنترنت أول مرة فقط لتحميل محرك OCR.
+              <div id="ocrProgressWrap" class="progress-bar-wrap hidden">
+                <div id="ocrProgressFill" class="progress-bar-fill"></div>
+              </div>
+            </div>
+
+            <div id="ocrCandidatesWrap" class="hidden field">
+              <span class="field-label">الأسعار المكتشفة (اضغط لاختيار السعر):</span>
+              <div id="ocrCandidates" class="candidate-chips"></div>
+            </div>
+
+            <div class="field">
+              <label for="ocrManualPrice">السعر المحدد (ج.م):</label>
+              <div class="input-row">
+                <input id="ocrManualPrice" class="input input-bold tabular-nums" type="number" min="0" step="0.01" placeholder="0.00" />
+                <button id="btnApplyOcrPrice" type="button" class="btn btn-primary">تطبيق السعر</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+      <div class="bottom-nav-inner">
+        <button type="button" data-nav="list" class="nav-btn active">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke-linecap="round"/>
+          </svg>
+          <span>المنتجات</span>
+        </button>
+        <button type="button" data-nav="scan" class="nav-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" stroke-linecap="round"/>
+            <path d="M7 12h10" stroke-linecap="round"/>
+          </svg>
+          <span>باركود</span>
+        </button>
+        <button type="button" data-nav="form" class="nav-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8" stroke-linecap="round"/>
+          </svg>
+          <span>إضافة</span>
+        </button>
+        <button type="button" data-nav="ocr" class="nav-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>
+          </svg>
+          <span>قراءة سعر</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Data Modal -->
+  <div id="dataModal" class="modal-backdrop hidden">
+    <div class="modal-sheet panel-enter">
+      <div class="modal-header">
+        <h3>إدارة البيانات والنسخ الاحتياطي</h3>
+        <button id="btnCloseDataModal" type="button" class="mini-btn" aria-label="إغلاق">✕</button>
+      </div>
+      <button id="btnExportCsv" type="button" class="btn btn-primary btn-full">تصدير جدول Excel (CSV)</button>
+      <button id="btnExportJson" type="button" class="btn btn-secondary btn-full">حفظ نسخة احتياطية (JSON)</button>
+      <label class="btn btn-secondary btn-full" style="cursor:pointer;">
+        <span>استعادة نسخة احتياطية (JSON)</span>
+        <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+      </label>
+      <button id="btnClearAll" type="button" class="btn btn-outline-danger btn-full">مسح جميع المنتجات</button>
+    </div>
+  </div>
+
+  <!-- Delete Confirm Modal -->
+  <div id="confirmModal" class="modal-backdrop hidden">
+    <div class="modal-sheet panel-enter" style="max-width:320px;">
+      <h3 style="margin:0;font-size:15px;">تأكيد الحذف</h3>
+      <p id="confirmText" style="margin:0;font-size:13px;color:var(--text-muted);"></p>
+      <div class="input-row">
+        <button id="btnConfirmCancel" type="button" class="btn btn-secondary" style="flex:1;">إلغاء</button>
+        <button id="btnConfirmDelete" type="button" class="btn btn-danger" style="flex:1;">حذف</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

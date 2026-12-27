@@ -1,0 +1,21 @@
+{
+  "name": "سجل المنتجات والأسعار",
+  "short_name": "أسعاري",
+  "description": "تطبيق موبايل لتسجيل المنتجات وأسعار الشراء والبيع مع مسح الباركود وقراءة السعر بالكاميرا",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f8f7",
+  "theme_color": "#0d7a5f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
