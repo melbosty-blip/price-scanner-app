@@ -106,6 +106,20 @@
     } catch {}
   }
 
+  function withTimeout(promise, ms, errName = 'TimeoutError') {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const e = new Error(errName);
+          e.name = errName;
+          reject(e);
+        }, ms);
+      })
+    ]).finally(() => clearTimeout(timer));
+  }
+
   function loadExternalScript(src) {
     return new Promise((resolve, reject) => {
       if (document.querySelector(`script[src="${src}"]`)) {
@@ -113,10 +127,11 @@
         return;
       }
       const s = document.createElement('script');
+      const timer = setTimeout(() => reject(new Error('Script load timeout: ' + src)), 10000);
       s.src = src;
       s.async = true;
-      s.onload = () => resolve();
-      s.onerror = () => reject(new Error('Failed to load ' + src));
+      s.onload = () => { clearTimeout(timer); resolve(); };
+      s.onerror = () => { clearTimeout(timer); reject(new Error('Failed to load ' + src)); };
       document.head.appendChild(s);
     });
   }
@@ -325,10 +340,13 @@
   function getCameraErrorMessage(err) {
     const name = err?.name || '';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      return 'المتصفح لا يدعم تشغيل الكاميرا هنا — افتح الرابط في Chrome أو استخدم زر "صورة".';
+      return 'المتصفح لا يدعم تشغيل الكاميرا هنا — افتح الرابط في Chrome أو اضغط زر "صورة".';
+    }
+    if (name === 'TimeoutError') {
+      return 'الكاميرا لم تستجب في الوقت المحدد — تأكد من إذن الكاميرا للموقع أو اضغط زر "صورة".';
     }
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      return 'صلاحية الكاميرا مرفوضة — اضغط علامة القفل جنب الرابط ← الأذونات ← الكاميرا ← سماح، أو استخدم زر "صورة".';
+      return 'صلاحية الكاميرا مرفوضة — اضغط علامة القفل جنب الرابط ← الأذونات ← الكاميرا ← سماح، أو اضغط زر "صورة".';
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
       return 'لم يتم العثور على كاميرا متاحة على الجهاز.';
@@ -336,7 +354,7 @@
     if (name === 'NotReadableError' || name === 'TrackStartError') {
       return 'الكاميرا مستخدمة في تطبيق آخر — أغلقه وجرّب مرة أخرى.';
     }
-    return `تعذّر فتح الكاميرا (${name || 'خطأ غير معروف'}) — جرّب زر "صورة".`;
+    return `تعذّر فتح الكاميرا (${name || 'خطأ غير معروف'}) — اضغط زر "صورة" لتصوير الباركود مباشرة.`;
   }
 
   async function openCameraStream(preferHD = false) {
@@ -360,11 +378,11 @@
     let lastErr = null;
     for (const constraints of attempts) {
       try {
-        return await navigator.mediaDevices.getUserMedia(constraints);
+        return await withTimeout(navigator.mediaDevices.getUserMedia(constraints), 10000, 'TimeoutError');
       } catch (err) {
         lastErr = err;
-        // Don't retry if permission was explicitly denied
-        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        // Stop retrying if permission was explicitly denied or timed out waiting for camera/permission
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || err?.name === 'TimeoutError') {
           throw err;
         }
       }
@@ -380,14 +398,17 @@
     video.classList.remove('hidden');
     video.srcObject = stream;
     try {
-      await video.play();
+      await withTimeout(video.play(), 2500, 'PlayTimeout');
     } catch {
-      // Wait for metadata and retry play once for mobile Safari / Samsung Internet
-      await new Promise((resolve) => {
-        video.onloadedmetadata = () => resolve();
-        setTimeout(resolve, 1000);
-      });
-      await video.play().catch(() => {});
+      await withTimeout(
+        new Promise((resolve) => {
+          video.onloadedmetadata = () => resolve();
+          setTimeout(resolve, 1000);
+        }),
+        1500,
+        'MetaTimeout'
+      ).catch(() => {});
+      await withTimeout(video.play(), 1500, 'PlayTimeout2').catch(() => {});
     }
   }
 
@@ -397,9 +418,9 @@
     barcodeActive = true;
     $('barcodeCamBtnText').textContent = 'إيقاف الكاميرا';
     $('barcodePlaceholder').classList.add('hidden');
-    $('barcodeHint').textContent = 'جارٍ فتح الكاميرا...';
+    $('barcodeHint').textContent = '1/3 جارٍ تجهيز ماسح الباركود...';
 
-    // Step 1: Try native BarcodeDetector first if supported
+    // Step 1: Try native BarcodeDetector first if supported (with short timeout to avoid browser hangs)
     let useNative = false;
     let detector = null;
     if ('BarcodeDetector' in window) {
@@ -407,7 +428,7 @@
         const desired = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code', 'itf'];
         let formats = desired;
         if (typeof BarcodeDetector.getSupportedFormats === 'function') {
-          const supported = await BarcodeDetector.getSupportedFormats();
+          const supported = await withTimeout(BarcodeDetector.getSupportedFormats(), 1500, 'FormatTimeout');
           formats = desired.filter((f) => supported.includes(f));
         }
         if (formats.length > 0) {
@@ -415,18 +436,26 @@
           useNative = true;
         }
       } catch {
-        useNative = false;
+        // Fallback: try creating detector with common formats or skip to html5-qrcode
+        try {
+          detector = new BarcodeDetector({ formats: ['ean_13', 'code_128', 'qr_code'] });
+          useNative = true;
+        } catch {
+          useNative = false;
+        }
       }
     }
 
     if (useNative && detector) {
       try {
+        $('barcodeHint').textContent = '2/3 جارٍ طلب إذن الكاميرا...';
         barcodeStream = await openCameraStream(false);
         if (!barcodeActive) {
           barcodeStream.getTracks().forEach((t) => t.stop());
           barcodeStream = null;
           return;
         }
+        $('barcodeHint').textContent = '3/3 جارٍ تشغيل البث المباشر...';
         const video = $('barcodeVideo');
         await attachStreamToVideo(video, barcodeStream);
         $('barcodeReticle').classList.remove('hidden');
@@ -452,8 +481,13 @@
           barcodeStream.getTracks().forEach((t) => t.stop());
           barcodeStream = null;
         }
-        // Only stop here if permission denied / hardware unavailable; otherwise fall back to html5-qrcode
-        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || err?.name === 'NotFoundError') {
+        // Stop here on explicit denial, missing camera, or permission timeout
+        if (
+          err?.name === 'NotAllowedError' ||
+          err?.name === 'PermissionDeniedError' ||
+          err?.name === 'NotFoundError' ||
+          err?.name === 'TimeoutError'
+        ) {
           const msg = getCameraErrorMessage(err);
           stopBarcodeCamera();
           $('barcodeHint').textContent = msg;
@@ -465,20 +499,25 @@
 
     // Step 2: Fallback via html5-qrcode (iOS Safari, Firefox, Samsung Internet, older Chrome)
     try {
-      $('barcodeHint').textContent = 'جارٍ تجهيز ماسح الباركود...';
+      $('barcodeHint').textContent = '2/3 جارٍ تحميل محرك الباركود البديل...';
       await loadExternalScript(HTML5_QRCODE_CDN);
       if (!barcodeActive) return;
 
+      $('barcodeHint').textContent = '3/3 جارٍ فتح الكاميرا...';
       const container = $('html5QrContainer');
       container.classList.remove('hidden');
       html5QrScanner = new window.Html5Qrcode('html5QrContainer');
-      await html5QrScanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 250, height: 140 } },
-        (decodedText) => {
-          handleBarcodeDetected(decodedText);
-        },
-        () => {}
+      await withTimeout(
+        html5QrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 250, height: 140 } },
+          (decodedText) => {
+            handleBarcodeDetected(decodedText);
+          },
+          () => {}
+        ),
+        12000,
+        'TimeoutError'
       );
       $('barcodeHint').textContent = 'وجّه الكاميرا نحو الباركود...';
     } catch (err) {
