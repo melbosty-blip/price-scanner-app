@@ -1,4 +1,4 @@
-const CACHE_NAME = 'price-scanner-pwa-v1';
+const CACHE_NAME = 'price-scanner-pwa-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -29,21 +29,18 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Only cache same-origin app shell assets reliably
   if (url.origin === self.location.origin) {
+    // Network-first so mobile app receives updates immediately, fallback to cache offline
     event.respondWith(
-      caches.match(req).then((cached) => {
-        const networkFetch = fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
-      })
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
     );
   }
 });

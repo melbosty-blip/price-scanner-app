@@ -322,53 +322,148 @@
     switchView('form');
   }
 
+  function getCameraErrorMessage(err) {
+    const name = err?.name || '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return 'المتصفح لا يدعم تشغيل الكاميرا هنا — افتح الرابط في Chrome أو استخدم زر "صورة".';
+    }
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return 'صلاحية الكاميرا مرفوضة — اضغط علامة القفل جنب الرابط ← الأذونات ← الكاميرا ← سماح، أو استخدم زر "صورة".';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return 'لم يتم العثور على كاميرا متاحة على الجهاز.';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return 'الكاميرا مستخدمة في تطبيق آخر — أغلقه وجرّب مرة أخرى.';
+    }
+    return `تعذّر فتح الكاميرا (${name || 'خطأ غير معروف'}) — جرّب زر "صورة".`;
+  }
+
+  async function openCameraStream(preferHD = false) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const e = new Error('MediaDevices unavailable');
+      e.name = 'NotSupportedError';
+      throw e;
+    }
+
+    const attempts = preferHD
+      ? [
+          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+          { video: { facingMode: 'environment' }, audio: false },
+          { video: true, audio: false }
+        ]
+      : [
+          { video: { facingMode: { ideal: 'environment' } }, audio: false },
+          { video: true, audio: false }
+        ];
+
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (err) {
+        lastErr = err;
+        // Don't retry if permission was explicitly denied
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error('Unable to open camera');
+  }
+
+  async function attachStreamToVideo(video, stream) {
+    video.muted = true;
+    video.autoplay = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    video.classList.remove('hidden');
+    video.srcObject = stream;
+    try {
+      await video.play();
+    } catch {
+      // Wait for metadata and retry play once for mobile Safari / Samsung Internet
+      await new Promise((resolve) => {
+        video.onloadedmetadata = () => resolve();
+        setTimeout(resolve, 1000);
+      });
+      await video.play().catch(() => {});
+    }
+  }
+
   // Barcode Scanning (Native BarcodeDetector + html5-qrcode fallback)
   async function startBarcodeCamera() {
     if (barcodeActive) return;
     barcodeActive = true;
     $('barcodeCamBtnText').textContent = 'إيقاف الكاميرا';
     $('barcodePlaceholder').classList.add('hidden');
-    $('barcodeHint').textContent = 'وجّه الكاميرا نحو الباركود في إضاءة واضحة...';
+    $('barcodeHint').textContent = 'جارٍ فتح الكاميرا...';
 
-    // Prefer native BarcodeDetector on supported mobile browsers (Android Chrome)
+    // Step 1: Try native BarcodeDetector first if supported
+    let useNative = false;
+    let detector = null;
     if ('BarcodeDetector' in window) {
       try {
-        barcodeStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false
-        });
-        const video = $('barcodeVideo');
-        video.srcObject = barcodeStream;
-        await video.play();
-        video.classList.remove('hidden');
-        $('barcodeReticle').classList.remove('hidden');
+        const desired = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code', 'itf'];
+        let formats = desired;
+        if (typeof BarcodeDetector.getSupportedFormats === 'function') {
+          const supported = await BarcodeDetector.getSupportedFormats();
+          formats = desired.filter((f) => supported.includes(f));
+        }
+        if (formats.length > 0) {
+          detector = new BarcodeDetector({ formats });
+          useNative = true;
+        }
+      } catch {
+        useNative = false;
+      }
+    }
 
-        const detector = new BarcodeDetector({
-          formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code', 'itf']
-        });
+    if (useNative && detector) {
+      try {
+        barcodeStream = await openCameraStream(false);
+        if (!barcodeActive) {
+          barcodeStream.getTracks().forEach((t) => t.stop());
+          barcodeStream = null;
+          return;
+        }
+        const video = $('barcodeVideo');
+        await attachStreamToVideo(video, barcodeStream);
+        $('barcodeReticle').classList.remove('hidden');
+        $('barcodeHint').textContent = 'وجّه الكاميرا نحو الباركود في إضاءة واضحة...';
 
         const loop = async () => {
           if (!barcodeActive || !barcodeStream) return;
           try {
-            const codes = await detector.detect(video);
-            if (codes.length && codes[0].rawValue) {
-              handleBarcodeDetected(codes[0].rawValue);
-              return;
+            if (video.readyState >= 2) {
+              const codes = await detector.detect(video);
+              if (codes.length && codes[0].rawValue) {
+                handleBarcodeDetected(codes[0].rawValue);
+                return;
+              }
             }
           } catch {}
           barcodeRaf = requestAnimationFrame(loop);
         };
         barcodeRaf = requestAnimationFrame(loop);
         return;
-      } catch {
-        // Fall through to error message
-        stopBarcodeCamera();
-        showToast('تأكد من السماح بصلاحية الكاميرا للمتصفح');
-        return;
+      } catch (err) {
+        if (barcodeStream) {
+          barcodeStream.getTracks().forEach((t) => t.stop());
+          barcodeStream = null;
+        }
+        // Only stop here if permission denied / hardware unavailable; otherwise fall back to html5-qrcode
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || err?.name === 'NotFoundError') {
+          const msg = getCameraErrorMessage(err);
+          stopBarcodeCamera();
+          $('barcodeHint').textContent = msg;
+          showToast(msg);
+          return;
+        }
       }
     }
 
-    // Fallback for iOS Safari / Firefox / browsers without BarcodeDetector
+    // Step 2: Fallback via html5-qrcode (iOS Safari, Firefox, Samsung Internet, older Chrome)
     try {
       $('barcodeHint').textContent = 'جارٍ تجهيز ماسح الباركود...';
       await loadExternalScript(HTML5_QRCODE_CDN);
@@ -386,9 +481,11 @@
         () => {}
       );
       $('barcodeHint').textContent = 'وجّه الكاميرا نحو الباركود...';
-    } catch {
+    } catch (err) {
+      const msg = getCameraErrorMessage(err);
       stopBarcodeCamera();
-      showToast('تعذّر تشغيل الكاميرا — يمكنك رفع صورة أو الكتابة يدويًا');
+      $('barcodeHint').textContent = msg;
+      showToast(msg);
     }
   }
 
@@ -540,22 +637,21 @@
 
   async function startOcrCamera() {
     try {
-      ocrStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false
-      });
+      setOcrStatus('جارٍ فتح الكاميرا...');
+      ocrStream = await openCameraStream(true);
       const video = $('ocrVideo');
-      video.srcObject = ocrStream;
-      await video.play();
-      video.classList.remove('hidden');
       $('ocrPreviewCanvas').classList.add('hidden');
       $('ocrPlaceholder').classList.add('hidden');
+      await attachStreamToVideo(video, ocrStream);
       $('ocrFocusBox').classList.remove('hidden');
       $('btnCaptureOcr').disabled = false;
       $('ocrCamBtnText').textContent = 'إيقاف الكاميرا';
       setOcrStatus('وجّه المستطيل الأصفر على رقم السعر ثم اضغط "التقاط وقراءة".');
-    } catch {
-      showToast('تعذّر تشغيل الكاميرا — يمكنك رفع صورة السعر');
+    } catch (err) {
+      const msg = getCameraErrorMessage(err);
+      stopOcrCamera();
+      setOcrStatus(msg);
+      showToast(msg);
     }
   }
 
@@ -855,6 +951,7 @@
       scanReturnToForm = true;
       $('barcodeResult').classList.add('hidden');
       switchView('scan');
+      startBarcodeCamera();
     });
     $('btnCloseScanToForm').addEventListener('click', () => {
       scanReturnToForm = false;
@@ -865,6 +962,7 @@
         ocrTarget = btn.dataset.ocrTarget;
         ocrReturnView = 'form';
         switchView('ocr');
+        startOcrCamera();
       });
     });
 
